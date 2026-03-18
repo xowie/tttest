@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <title>SWEREF-zoner per svensk kommun</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link href="https://fonts.googleapis.com/css?family=Roboto:400,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@9.1.0/ol.css">
+
+  <style>
+    :root{
+      --bg:#181d23;
+      --panel:#232932;
+      --panel2:#242a33;
+      --border:#3b4047;
+      --text:#f1f1f1;
+      --accent:#FFD600;
+      --accent2:#fcb900;
+      --blue1:#5fc4fa;
+      --blue2:#0087ff;
+    }
+
+    * { box-sizing: border-box; }
+    body { font-family: 'Roboto', Arial, sans-serif; background:var(--bg); color:var(--text); margin:0; }
+    img { max-width:100%; height:auto; }
+    ::selection { background:var(--accent); color:#191919;}
+
+    .container { max-width:700px; margin:0 auto; padding:18px 14px 0 14px; }
+
+    /* Header / logo */
+    .header {
+      display:flex;
+      justify-content:center;
+      align-items:center;
+      padding: 16px 0 8px;
+    }
+    .logo {
+      display:block;
+      width: min(560px, 92vw);
+      height:auto;
+    }
+
+    p.intro{
+      margin: 10px 0 16px;
+      opacity:.95;
+      line-height:1.45;
+    }
+
+    /* Search controls */
+    .search-row{
+      display:flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    input[type="text"]{
+      width:100%;
+      background:var(--panel2);
+      border:1.2px solid var(--border);
+      color:#fff;
+      border-radius:12px;
+      font-size:1.08rem;
+      padding:11px 14px;
+      outline:none;
+      transition:border-color .18s;
+    }
+    input[type="text"]:focus { border-color:var(--accent); }
+    #kommunlist { background:var(--panel); color:#000; }
+
+    .btn-row{
+      display:flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    /* Default button = gula "Hämta position" som tidigare */
+    .modern-btn{
+      flex: 1 1 160px;
+      background: linear-gradient(90deg,var(--accent),var(--accent2));
+      color:#111;
+      border:none;
+      font-weight:700;
+      font-size:1.02rem;
+      border-radius:12px;
+      cursor:pointer;
+      padding:12px 14px 12px 42px;
+      position:relative;
+      box-shadow:0 2px 10px #0002;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      gap:8px;
+      text-decoration:none;
+      user-select:none;
+      min-height: 46px;
+    }
+    .modern-btn svg{
+      position:absolute; left:14px; top:50%; transform:translateY(-50%);
+      width:22px; height:22px; opacity:.99; fill:#de0101;
+    }
+
+    /* Blue button variant (Sök kommun + Jonosfärmonitor) */
+    .btn-blue{
+      background: linear-gradient(90deg,var(--blue1),var(--blue2));
+      padding-left: 16px; /* no icon */
+      color:#061018;
+    }
+    .btn-blue svg{ display:none; }
+
+    /* Cards */
+    .result-card{
+      background:var(--panel);
+      border-radius:14px;
+      padding:16px 14px;
+      box-shadow:0 1px 7px #0005;
+      min-height:54px;
+      margin-top:10px;
+      margin-bottom:16px;
+      border-left:4px solid var(--accent);
+      overflow-wrap:anywhere;
+    }
+    .result-card strong { color:var(--accent); }
+
+    #location-status{
+      margin: 6px 2px 0;
+      opacity: .9;
+      font-size: .98rem;
+    }
+
+    #map{
+      width:100%;
+      height: 300px;
+      border-radius: 16px;
+      box-shadow: 0 0 30px #0007;
+      margin-bottom: 18px;
+      overflow:hidden;
+    }
+
+    @media (min-width: 600px){
+      .container{ padding:26px 16px 0 16px; }
+      #map{ height: 360px; }
+      .btn-row{ flex-wrap: nowrap; }
+      .modern-btn{ font-size:1.06rem; }
+    }
+
+    /* Footer area */
+    .footer-card{
+      max-width:700px;  /* <-- samma bredd som kartan/containern */
+      margin: 0 auto 22px;
+      padding: 0 14px;
+    }
+    .center-row{
+      display:flex;
+      justify-content:center;
+      margin: 10px 0 12px;
+    }
+    .bottom-image{
+      width: 100%;
+      max-width: 700px; /* <-- linjerar med kartan */
+      border-radius: 14px;
+      display:block;
+      margin: 12px auto 0;
+      box-shadow: 0 0 30px #0007;
+      border: 1px solid #2b3440;
+    }
+    .sweref-footer{
+      margin: 18px 0 18px;
+      opacity:.78;
+      font-size:.93rem;
+      text-align:center;
+    }
+
+    @keyframes spin { 100% {transform: rotate(360deg);} }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <!-- LOGO -->
+    <div class="header">
+      <!-- VIKTIGT:
+           För att detta ska fungera måste du spara loggan som en fil i samma mapp som index.html,
+           t.ex. "novatron.png" (eller .webp/.svg) och då använda src="novatron.png".
+           "image1" är bara en intern referens i chatten och funkar inte i en offline-fil. -->
+      <img class="logo" src="novatron.png" alt="NOVATRON logga">
+    </div>
+
+    <p class="intro">
+      Sök en kommun eller tryck på knappen för din plats och se vilken SWEREF-zon som gäller där.
+      Om en kommun har flera zoner (t.ex. <b>Kiruna 1–4</b>) visas alla vid sökning på “Kiruna”.
+    </p>
+
+    <div class="search-row">
+      <input type="text" id="search" placeholder="Ex: Kiruna, Malmö, Göteborg..." list="kommunlist" autocomplete="off"/>
+      <datalist id="kommunlist"></datalist>
+
+      <div class="btn-row">
+        <button class="modern-btn" onclick="getLocation()" id="locate-btn">
+          <svg viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.23 5 9.1c0 4.45 5.42 11.02 5.64 11.28.21.26.56.26.77 0 .22-.26 5.64-6.83 5.64-11.28C19 5.23 15.87 2 12 2zm0 11.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+          Hämta position
+        </button>
+
+        <button class="modern-btn btn-blue" onclick="searchKommun()">
+          Sök kommun
+        </button>
+      </div>
+    </div>
+
+    <div id="location-status"></div>
+    <div class="result-card" id="result"></div>
+    <div id="map"></div>
+  </div>
+
+  <div class="footer-card">
+    <div class="center-row">
+      <a class="modern-btn btn-blue"
+         href="https://swepos.lantmateriet.se/services/iono.aspx"
+         target="_blank"
+         rel="noopener"
+         style="flex:0 1 340px;">
+        Jonosfärmonitor
+      </a>
+    </div>
+
+    <img
+      class="bottom-image"
+      src="https://www.lantmateriet.se/globalassets/geodata/gps-och-geodetisk-matning/projektionszoner-i-kommunerna.png"
+      alt="Projektionszoner i kommunerna (Lantmäteriet)"
+      loading="lazy"
+    />
+
+    <div class="sweref-footer">
+      &copy; 2026 NOVATRON – SWEREF-zoner per svensk kommun.
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/proj4@2.11.0/dist/proj4.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/ol@9.1.0/dist/ol.js"></script>
+
+  <script>
+  // =================== KOMMUNER (din nya lista) ===================
+  // Format: {name, lan, sweref}
+  const kommuner = [
+    {name:"Ale", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Alingsås", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Alvesta", lan:"Kronobergs län", sweref:"SWEREF 99 15 00"},
+    {name:"Aneby", lan:"Jönköpings län", sweref:"SWEREF 99 15 00"},
+    {name:"Arboga", lan:"Västmanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Arjeplog", lan:"Norrbottens län", sweref:"SWEREF 99 17 15"},
+    {name:"Arvidsjaur", lan:"Norrbottens län", sweref:"SWEREF 99 18 45"},
+    {name:"Arvika", lan:"Värmlands län", sweref:"SWEREF 99 12 00"},
+    {name:"Askersund", lan:"Örebro län", sweref:"SWEREF 99 15 00"},
+    {name:"Avesta", lan:"Dalarnas län", sweref:"SWEREF 99 16 30"},
+    {name:"Bengtsfors", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Berg", lan:"Jämtlands län", sweref:"SWEREF 99 14 15"},
+    {name:"Bjurholm", lan:"Västerbottens län", sweref:"SWEREF 99 18 45"},
+    {name:"Bjuv", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Boden", lan:"Norrbottens län", sweref:"SWEREF 99 21 45"},
+    {name:"Bollebygd", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Bollnäs", lan:"Gävleborgs län", sweref:"SWEREF 99 16 30"},
+    {name:"Borgholm", lan:"Kalmar län", sweref:"SWEREF 99 16 30"},
+    {name:"Borlänge", lan:"Dalarnas län", sweref:"SWEREF 99 15 45"},
+    {name:"Borås", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Botkyrka", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Boxholm", lan:"Östergötlands län", sweref:"SWEREF 99 15 00"},
+    {name:"Bromölla", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Bräcke", lan:"Jämtlands län", sweref:"SWEREF 99 15 45"},
+    {name:"Burlöv", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Båstad", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Dals-Ed", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Danderyd", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Degerfors", lan:"Örebro län", sweref:"SWEREF 99 15 00"},
+    {name:"Dorotea", lan:"Västerbottens län", sweref:"SWEREF 99 15 45"},
+    {name:"Eda", lan:"Värmlands län", sweref:"SWEREF 99 12 00"},
+    {name:"Ekerö", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Eksjö", lan:"Jönköpings län", sweref:"SWEREF 99 15 00"},
+    {name:"Emmaboda", lan:"Kalmar län", sweref:"SWEREF 99 15 00"},
+    {name:"Enköping", lan:"Uppsala län", sweref:"SWEREF 99 16 30"},
+    {name:"Eskilstuna", lan:"Södermanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Eslöv", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Essunga", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Fagersta", lan:"Västmanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Falkenberg", lan:"Hallands län", sweref:"SWEREF 99 12 00"},
+    {name:"Falköping", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Falun", lan:"Dalarnas län", sweref:"SWEREF 99 15 45"},
+    {name:"Filipstad", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Finspång", lan:"Östergötlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Flen", lan:"Södermanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Forshaga", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Färgelanda", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Gagnef", lan:"Dalarnas län", sweref:"SWEREF 99 15 00"},
+    {name:"Gislaved", lan:"Jönköpings län", sweref:"SWEREF 99 13 30"},
+    {name:"Gnesta", lan:"Södermanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Gnosjö", lan:"Jönköpings län", sweref:"SWEREF 99 13 30"},
+    {name:"Gotland", lan:"Gotlands län", sweref:"SWEREF 99 18 45"},
+    {name:"Grums", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Grästorp", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Gullspång", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Gällivare", lan:"Norrbottens län", sweref:"SWEREF 99 20 15"},
+    {name:"Gävle", lan:"Gävleborgs län", sweref:"SWEREF 99 16 30"},
+    {name:"Göteborg", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Götene", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Habo", lan:"Jönköpings län", sweref:"SWEREF 99 13 30"},
+    {name:"Hagfors", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Hallsberg", lan:"Örebro län", sweref:"SWEREF 99 15 00"},
+    {name:"Hallstahammar", lan:"Västmanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Halmstad", lan:"Hallands län", sweref:"SWEREF 99 13 30"},
+    {name:"Hammarö", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Haninge", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Haparanda", lan:"Norrbottens län", sweref:"SWEREF 99 23 15"},
+    {name:"Heby", lan:"Uppsala län", sweref:"SWEREF 99 16 30"},
+    {name:"Hedemora", lan:"Dalarnas län", sweref:"SWEREF 99 15 45"},
+    {name:"Helsingborg", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Herrljunga", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Hjo", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Hofors", lan:"Gävleborgs län", sweref:"SWEREF 99 16 30"},
+    {name:"Huddinge", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Hudiksvall", lan:"Gävleborgs län", sweref:"SWEREF 99 16 30"},
+    {name:"Hultsfred", lan:"Kalmar län", sweref:"SWEREF 99 16 30"},
+    {name:"Hylte", lan:"Hallands län", sweref:"SWEREF 99 13 30"},
+    {name:"Håbo", lan:"Uppsala län", sweref:"SWEREF 99 18 00"},
+    {name:"Hällefors", lan:"Örebro län", sweref:"SWEREF 99 15 00"},
+    {name:"Härjedalen", lan:"Jämtlands län", sweref:"SWEREF 99 14 15"},
+    {name:"Härnösand", lan:"Västernorrlands län", sweref:"SWEREF 99 17 15"},
+    {name:"Härryda", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Hässleholm", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Höganäs", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Högsby", lan:"Kalmar län", sweref:"SWEREF 99 16 30"},
+    {name:"Hörby", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Höör", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Jokkmokk", lan:"Norrbottens län", sweref:"SWEREF 99 20 15"},
+    {name:"Järfälla", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Jönköping", lan:"Jönköpings län", sweref:"SWEREF 99 13 30"},
+    {name:"Kalix", lan:"Norrbottens län", sweref:"SWEREF 99 23 15"},
+    {name:"Kalmar", lan:"Kalmar län", sweref:"SWEREF 99 16 30"},
+    {name:"Karlsborg", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Karlshamn", lan:"Blekinge län", sweref:"SWEREF 99 15 00"},
+    {name:"Karlskoga", lan:"Örebro län", sweref:"SWEREF 99 15 00"},
+    {name:"Karlskrona", lan:"Blekinge län", sweref:"SWEREF 99 15 00"},
+    {name:"Karlstad", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Katrineholm", lan:"Södermanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Kil", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Kinda", lan:"Östergötlands län", sweref:"SWEREF 99 15 00"},
+    {name:"Kiruna 1", lan:"Norrbottens län", sweref:"SWEREF 99 18 45"},
+    {name:"Kiruna 2", lan:"Norrbottens län", sweref:"SWEREF 99 20 15"},
+    {name:"Kiruna 3", lan:"Norrbottens län", sweref:"SWEREF 99 21 45"},
+    {name:"Kiruna 4", lan:"Norrbottens län", sweref:"SWEREF 99 23 15"},
+    {name:"Klippan", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Knivsta", lan:"Uppsala län", sweref:"SWEREF 99 18 00"},
+    {name:"Kramfors", lan:"Västernorrlands län", sweref:"SWEREF 99 17 15"},
+    {name:"Kristianstad", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Kristinehamn", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Krokom", lan:"Jämtlands län", sweref:"SWEREF 99 14 15"},
+    {name:"Kumla", lan:"Örebro län", sweref:"SWEREF 99 15 00"},
+    {name:"Kungsbacka", lan:"Hallands län", sweref:"SWEREF 99 12 00"},
+    {name:"Kungsör", lan:"Västmanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Kungälv", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Kävlinge", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Köping", lan:"Västmanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Laholm", lan:"Hallands län", sweref:"SWEREF 99 13 30"},
+    {name:"Landskrona", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Laxå", lan:"Örebro län", sweref:"SWEREF 99 15 00"},
+    {name:"Lekeberg", lan:"Örebro län", sweref:"SWEREF 99 15 00"},
+    {name:"Leksand", lan:"Dalarnas län", sweref:"SWEREF 99 15 00"},
+    {name:"Lerum", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Lessebo", lan:"Kronobergs län", sweref:"SWEREF 99 15 00"},
+    {name:"Lidingö", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Lidköping", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Lilla Edet", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Lindesberg", lan:"Örebro län", sweref:"SWEREF 99 15 00"},
+    {name:"Linköping", lan:"Östergötlands län", sweref:"SWEREF 99 15 00"},
+    {name:"Ljungby", lan:"Kronobergs län", sweref:"SWEREF 99 13 30"},
+    {name:"Ljusdal", lan:"Gävleborgs län", sweref:"SWEREF 99 16 30"},
+    {name:"Ljusnarsberg", lan:"Örebro län", sweref:"SWEREF 99 15 00"},
+    {name:"Lomma", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Ludvika", lan:"Dalarnas län", sweref:"SWEREF 99 15 00"},
+    {name:"Luleå", lan:"Norrbottens län", sweref:"SWEREF 99 21 45"},
+    {name:"Lund", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Lycksele", lan:"Västerbottens län", sweref:"SWEREF 99 18 45"},
+    {name:"Lysekil", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Malmö", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Malung-Sälen", lan:"Dalarnas län", sweref:"SWEREF 99 13 30"},
+    {name:"Malå", lan:"Västerbottens län", sweref:"SWEREF 99 15 45"},
+    {name:"Mariestad", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Mark", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Markaryd", lan:"Kronobergs län", sweref:"SWEREF 99 13 30"},
+    {name:"Mellerud", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Mjölby", lan:"Östergötlands län", sweref:"SWEREF 99 15 00"},
+    {name:"Mora", lan:"Dalarnas län", sweref:"SWEREF 99 15 00"},
+    {name:"Motala", lan:"Östergötlands län", sweref:"SWEREF 99 15 00"},
+    {name:"Mullsjö", lan:"Jönköpings län", sweref:"SWEREF 99 13 30"},
+    {name:"Munkedal", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Munkfors", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Mölndal", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Mönsterås", lan:"Kalmar län", sweref:"SWEREF 99 13 30"},
+    {name:"Mörbylånga", lan:"Kalmar län", sweref:"SWEREF 99 16 30"},
+    {name:"Nacka", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Nora", lan:"Örebro län", sweref:"SWEREF 99 15 00"},
+    {name:"Norberg", lan:"Västmanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Nordanstig", lan:"Gävleborgs län", sweref:"SWEREF 99 16 30"},
+    {name:"Nordmaling", lan:"Västerbottens län", sweref:"SWEREF 99 20 15"},
+    {name:"Norrköping", lan:"Östergötlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Norrtälje", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Norsjö", lan:"Västerbottens län", sweref:"SWEREF 99 18 45"},
+    {name:"Nybro", lan:"Kalmar län", sweref:"SWEREF 99 16 30"},
+    {name:"Nykvarn", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Nyköping", lan:"Södermanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Nynäshamn", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Nässjö", lan:"Jönköpings län", sweref:"SWEREF 99 15 00"},
+    {name:"Ockelbo", lan:"Gävleborgs län", sweref:"SWEREF 99 16 30"},
+    {name:"Olofström", lan:"Blekinge län", sweref:"SWEREF 99 15 00"},
+    {name:"Orsa", lan:"Dalarnas län", sweref:"SWEREF 99 15 00"},
+    {name:"Orust", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Osby", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Oskarshamn", lan:"Kalmar län", sweref:"SWEREF 99 16 30"},
+    {name:"Ovanåker", lan:"Gävleborgs län", sweref:"SWEREF 99 16 30"},
+    {name:"Oxelösund", lan:"Södermanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Pajala", lan:"Norrbottens län", sweref:"SWEREF 99 23 15"},
+    {name:"Partille", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Perstorp", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Piteå", lan:"Norrbottens län", sweref:"SWEREF 99 21 45"},
+    {name:"Ragunda", lan:"Jämtlands län", sweref:"SWEREF 99 15 45"},
+    {name:"Robertsfors", lan:"Västerbottens län", sweref:"SWEREF 99 20 15"},
+    {name:"Ronneby", lan:"Blekinge län", sweref:"SWEREF 99 15 00"},
+    {name:"Rättvik", lan:"Dalarnas län", sweref:"SWEREF 99 15 00"},
+    {name:"Sala", lan:"Västmanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Salem", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Sandviken", lan:"Gävleborgs län", sweref:"SWEREF 99 16 30"},
+    {name:"Sigtuna", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Simrishamn", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Sjöbo", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Skara", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Skellefteå", lan:"Västerbottens län", sweref:"SWEREF 99 20 15"},
+    {name:"Skinnskatteberg", lan:"Västmanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Skurup", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Skövde", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Smedjebacken", lan:"Dalarnas län", sweref:"SWEREF 99 15 00"},
+    {name:"Sollefteå", lan:"Västernorrlands län", sweref:"SWEREF 99 17 15"},
+    {name:"Sollentuna", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Solna", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Sorsele", lan:"Västerbottens län", sweref:"SWEREF 99 17 15"},
+    {name:"Sotenäs", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Staffanstorp", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Stenungsund", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Stockholm", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Storfors", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Storuman", lan:"Västerbottens län", sweref:"SWEREF 99 15 45"},
+    {name:"Strängnäs", lan:"Södermanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Strömstad", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Strömsund", lan:"Jämtlands län", sweref:"SWEREF 99 15 45"},
+    {name:"Sundbyberg", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Sundsvall", lan:"Västernorrlands län", sweref:"SWEREF 99 17 15"},
+    {name:"Sunne", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Surahammar", lan:"Västmanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Svalöv", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Svedala", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Svenljunga", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Säffle", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Säter", lan:"Dalarnas län", sweref:"SWEREF 99 15 45"},
+    {name:"Sävsjö", lan:"Jönköpings län", sweref:"SWEREF 99 15 00"},
+    {name:"Söderhamn", lan:"Gävleborgs län", sweref:"SWEREF 99 16 30"},
+    {name:"Söderköping", lan:"Östergötlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Södertälje", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Sölvesborg", lan:"Blekinge län", sweref:"SWEREF 99 15 00"},
+    {name:"Tanum", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Tibro", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Tidaholm", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Tierp", lan:"Uppsala län", sweref:"SWEREF 99 18 00"},
+    {name:"Timrå", lan:"Västernorrlands län", sweref:"SWEREF 99 17 15"},
+    {name:"Tingsryd", lan:"Kronobergs län", sweref:"SWEREF 99 15 00"},
+    {name:"Tjörn", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Tomelilla", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Torsby", lan:"Värmlands län", sweref:"SWEREF 99 13 30"},
+    {name:"Torsås", lan:"Kalmar län", sweref:"SWEREF 99 16 30"},
+    {name:"Tranemo", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Tranås", lan:"Jönköpings län", sweref:"SWEREF 99 15 00"},
+    {name:"Trelleborg", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Trollhättan", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Trosa", lan:"Södermanlands län", sweref:"SWEREF 99 18 00"},
+    {name:"Tyresö", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Täby", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Töreboda", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Uddevalla", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Ulricehamn", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Umeå", lan:"Västerbottens län", sweref:"SWEREF 99 20 15"},
+    {name:"Upplands-Bro", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Upplands Väsby", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Uppsala", lan:"Uppsala län", sweref:"SWEREF 99 18 00"},
+    {name:"Uppvidinge", lan:"Kronobergs län", sweref:"SWEREF 99 15 00"},
+    {name:"Vadstena", lan:"Östergötlands län", sweref:"SWEREF 99 15 00"},
+    {name:"Vaggeryd", lan:"Jönköpings län", sweref:"SWEREF 99 13 30"},
+    {name:"Valdemarsvik", lan:"Östergötlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Vallentuna", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Vansbro", lan:"Dalarnas län", sweref:"SWEREF 99 15 00"},
+    {name:"Vara", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Varberg", lan:"Hallands län", sweref:"SWEREF 99 12 00"},
+    {name:"Vaxholm", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Vellinge", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Vetlanda", lan:"Jönköpings län", sweref:"SWEREF 99 15 00"},
+    {name:"Vilhelmina", lan:"Västerbottens län", sweref:"SWEREF 99 15 45"},
+    {name:"Vimmerby", lan:"Kalmar län", sweref:"SWEREF 99 16 30"},
+    {name:"Vindeln", lan:"Västerbottens län", sweref:"SWEREF 99 20 15"},
+    {name:"Vingåker", lan:"Södermanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Vårgårda", lan:"Västra Götalands län", sweref:"SWEREF 99 13 30"},
+    {name:"Vänersborg", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Vännäs", lan:"Västerbottens län", sweref:"SWEREF 99 20 15"},
+    {name:"Värmdö", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Värnamo", lan:"Jönköpings län", sweref:"SWEREF 99 13 30"},
+    {name:"Västervik", lan:"Kalmar län", sweref:"SWEREF 99 16 30"},
+    {name:"Västerås", lan:"Västmanlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Växjö", lan:"Kronobergs län", sweref:"SWEREF 99 15 00"},
+    {name:"Ydre", lan:"Östergötlands län", sweref:"SWEREF 99 15 00"},
+    {name:"Ystad", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Åmål", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Ånge", lan:"Västernorrlands län", sweref:"SWEREF 99 15 45"},
+    {name:"Åre", lan:"Jämtlands län", sweref:"SWEREF 99 14 15"},
+    {name:"Årjäng", lan:"Värmlands län", sweref:"SWEREF 99 12 00"},
+    {name:"Åsele", lan:"Västerbottens län", sweref:"SWEREF 99 17 15"},
+    {name:"Åstorp", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Åtvidaberg", lan:"Östergötlands län", sweref:"SWEREF 99 16 30"},
+    {name:"Älmhult", lan:"Kronobergs län", sweref:"SWEREF 99 13 30"},
+    {name:"Älvdalen", lan:"Dalarnas län", sweref:"SWEREF 99 13 30"},
+    {name:"Älvkarleby", lan:"Uppsala län", sweref:"SWEREF 99 16 30"},
+    {name:"Älvsbyn", lan:"Norrbottens län", sweref:"SWEREF 99 21 45"},
+    {name:"Ängelholm", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Öckerö", lan:"Västra Götalands län", sweref:"SWEREF 99 12 00"},
+    {name:"Ödeshög", lan:"Östergötlands län", sweref:"SWEREF 99 15 00"},
+    {name:"Örebro", lan:"Örebro län", sweref:"SWEREF 99 15 00"},
+    {name:"Örkelljunga", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Örnsköldsvik", lan:"Västernorrlands län", sweref:"SWEREF 99 18 45"},
+    {name:"Östersund", lan:"Jämtlands län", sweref:"SWEREF 99 14 15"},
+    {name:"Österåker", lan:"Stockholms län", sweref:"SWEREF 99 18 00"},
+    {name:"Östhammar", lan:"Uppsala län", sweref:"SWEREF 99 18 00"},
+    {name:"Östra Göinge", lan:"Skåne län", sweref:"SWEREF 99 13 30"},
+    {name:"Överkalix", lan:"Norrbottens län", sweref:"SWEREF 99 23 15"},
+    {name:"Övertorneå", lan:"Norrbottens län", sweref:"SWEREF 99 23 15"}
+  ];
+
+  // =================== KOMMUN-SÖKLOGIK ===================
+  function buildDatalist(){
+    const datalist = document.getElementById('kommunlist');
+    datalist.innerHTML = "";
+    kommuner.forEach(k => {
+      const option = document.createElement('option');
+      option.value = k.name;
+      datalist.appendChild(option);
+    });
+  }
+  buildDatalist();
+
+  function normalizeKommun(str) {
+    return (str||"")
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/kommun\b/,'')
+      .replace(/[^\w\s]/g,'')
+      .replace(/-/g,' ')
+      .replace(/\s+/g,' ')
+      .trim();
+  }
+
+  function baseKommunName(name) {
+    return normalizeKommun(name).replace(/\s+\d+$/,'');
+  }
+
+  document.getElementById('search').addEventListener('input', function(){
+    const input = normalizeKommun(this.value);
+    const datalist = document.getElementById("kommunlist");
+    datalist.innerHTML = "";
+    kommuner
+      .filter(k => normalizeKommun(k.name).includes(input) || baseKommunName(k.name).includes(input))
+      .slice(0, 25)
+      .forEach(k => {
+        const option = document.createElement('option');
+        option.value = k.name;
+        datalist.appendChild(option);
+      });
+  });
+
+  function findKommunAll(namn) {
+    const n = normalizeKommun(namn);
+    const base = n.replace(/\s+\d+$/,'');
+
+    const exact = kommuner.filter(k => normalizeKommun(k.name) === n);
+    if (exact.length) return exact;
+
+    const baseExact = kommuner.filter(k => baseKommunName(k.name) === base);
+    if (baseExact.length) return baseExact;
+
+    const fuzzy = kommuner.filter(k => {
+      const kn = normalizeKommun(k.name);
+      const kb = baseKommunName(k.name);
+      return kn.startsWith(n) || kb.startsWith(base) || kn.includes(n) || kb.includes(base);
+    });
+
+    fuzzy.sort((a,b) => {
+      const ab = baseKommunName(a.name);
+      const bb = baseKommunName(b.name);
+      if (ab === base && bb !== base) return -1;
+      if (bb === base && ab !== base) return 1;
+      return a.name.localeCompare(b.name, 'sv');
+    });
+
+    return fuzzy;
+  }
+
+  function renderKommunResults(matches) {
+    const resultDiv = document.getElementById('result');
+    if (!matches || matches.length === 0) {
+      resultDiv.innerHTML = "<i>Kommunen finns inte i listan.</i>";
+      return;
+    }
+
+    if (matches.length > 1) {
+      const base = baseKommunName(matches[0].name);
+      const title = base ? (base.charAt(0).toUpperCase() + base.slice(1)) : "Resultat";
+      resultDiv.innerHTML = `
+        <div><strong>${title}</strong></div>
+        <div style="margin-top:8px;line-height:1.55">
+          ${matches.map(k => `
+            <div style="padding:7px 0;border-top:1px solid #ffffff12">
+              <div><strong>${k.name}</strong> <span style="opacity:.75">(${k.lan})</span></div>
+              SWEREF-zon: <strong>${k.sweref}</strong>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      return;
+    }
+
+    const k = matches[0];
+    resultDiv.innerHTML =
+      `<div><strong>${k.name}</strong> <span style="opacity:.75">(${k.lan})</span></div>
+       SWEREF-zon: <strong>${k.sweref}</strong>`;
+  }
+
+  function searchKommun() {
+    const input = document.getElementById('search').value;
+    const resultDiv = document.getElementById('result');
+    if (!input) {
+      resultDiv.innerHTML = "<i>Vänligen skriv in ett kommunnamn.</i>";
+      return;
+    }
+
+    const matches = findKommunAll(input);
+    renderKommunResults(matches);
+
+    if (matches && matches.length) {
+      centerMapOnKommun(baseKommunName(matches[0].name));
+    }
+  }
+
+  // =================== KARTA (OpenLayers) ===================
+  proj4.defs("EPSG:3006","+proj=utm +zone=33 +ellps=GRS80 +units=m +no_defs +towgs84=0,0,0");
+  ol.proj.proj4.register(proj4);
+
+  let map, view;
+
+  function setMapCenter(lon, lat) {
+    const center = ol.proj.transform([lon,lat], "EPSG:4326", "EPSG:3857");
+    view.animate({center, zoom: 11, duration: 700});
+  }
+
+  function centerMapOnKommun(kommunnamn) {
+    const presets = {
+      "stockholm":[18.0686,59.3294],
+      "skelleftea":[20.9509,64.7502],
+      "umea":[20.2554,63.8258],
+      "kiruna":[20.2250,67.8558],
+      "goteborg":[11.9746,57.7089],
+      "malmo":[13.001,55.6050],
+      "lulea":[22.1498,65.5848]
+    };
+    const lower = normalizeKommun(kommunnamn);
+    if(presets[lower]) setMapCenter(...presets[lower]);
+  }
+
+  function initMap() {
+    view = new ol.View({
+      center: ol.proj.transform([18.0686,59.3294],"EPSG:4326","EPSG:3857"),
+      zoom:5,
+      projection:"EPSG:3857"
+    });
+
+    map = new ol.Map({
+      target:'map',
+      layers:[new ol.layer.Tile({source:new ol.source.OSM()})],
+      view:view
+    });
+  }
+  initMap();
+
+  // =================== PLATS ===================
+  function getLocation() {
+    const btn = document.getElementById('locate-btn');
+    btn.disabled = true;
+    btn.innerHTML =
+      '<svg viewBox="0 0 24 24" style="fill:#de0101;animation:spin 1s linear infinite"><path d="M12 2C8.13 2 5 5.23 5 9.1c0 4.45 5.42 11.02 5.64 11.28.21.26.56.26.77 0 .22-.26 5.64-6.83 5.64-11.28C19 5.23 15.87 2 12 2zm0 11.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg> Hämtar ...';
+
+    document.getElementById('location-status').textContent = "";
+
+    if (!navigator.geolocation) {
+      btn.disabled=false; btn.innerHTML=locationBtnLabel;
+      document.getElementById('location-status').textContent = "Platsinfo ej tillgänglig.";
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(onPositionSuccess, onPositionError, { enableHighAccuracy:true });
+  }
+
+  const locationBtnLabel =
+    `<svg viewBox="0 0 24 24" style="fill:#de0101;"><path d="M12 2C8.13 2 5 5.23 5 9.1c0 4.45 5.42 11.02 5.64 11.28.21.26.56.26.77 0 .22-.26 5.64-6.83 5.64-11.28C19 5.23 15.87 2 12 2zm0 11.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg> Hämta position`;
+
+  function onPositionSuccess(position) {
+    const btn = document.getElementById('locate-btn');
+    btn.disabled = false;
+    btn.innerHTML = locationBtnLabel;
+
+    const lat = position.coords.latitude;
+    const lon = position.coords.longitude;
+
+    document.getElementById('location-status').textContent =
+      `Din plats: ${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+
+    fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&accept-language=sv`)
+      .then(r => r.json())
+      .then(data => {
+        let namn = "";
+        if (data.address) {
+          namn = data.address.municipality ||
+                 data.address.city ||
+                 data.address.town ||
+                 data.address.county || "";
+        }
+
+        if (namn) {
+          document.getElementById('search').value = namn.replace(/ kommun$/i,'');
+          const matches = findKommunAll(namn);
+          renderKommunResults(matches);
+          if (matches && matches.length) centerMapOnKommun(baseKommunName(matches[0].name));
+        } else {
+          document.getElementById('result').innerHTML = "Hittade ingen kommun för denna plats.";
+        }
+
+        setMapCenter(lon, lat);
+      })
+      .catch(() => {
+        document.getElementById('result').innerHTML = "Fel vid hämtning av platsdata.";
+      });
+  }
+
+  function onPositionError(err) {
+    const btn = document.getElementById('locate-btn');
+    btn.disabled = false;
+    btn.innerHTML = locationBtnLabel;
+    document.getElementById('location-status').textContent = "Kunde inte hämta platsinformation.";
+  }
+  </script>
+</body>
+</html>
